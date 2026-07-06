@@ -1,0 +1,155 @@
+# --- FUNZIONI MATEMATICHE DI SUPPORTO ---
+
+def _norm(v):
+  return sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2])
+end
+
+def _dot(v1, v2):
+  return v1[0]*v2[0] + v1[1]*v2[1] + v1[2]*v2[2]
+end
+
+def _abs(n):
+  if (n < 0): return -n end
+  return n
+end
+
+def _cross(a, b):
+  return [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]]
+end
+
+# Converte una matrice di rotazione definita da 3 assi (vettori colonna)
+# in un vettore di rotazione UR (asse-angolo)
+def _axes_to_rotvec(x_axis, y_axis, z_axis):
+  # Matrice di rotazione R
+  # R[0][0] R[0][1] R[0][2] -> x[0] y[0] z[0]
+  # R[1][0] R[1][1] R[1][2] -> x[1] y[1] z[1]
+  # R[2][0] R[2][1] R[2][2] -> x[2] y[2] z[2]
+  
+  tr = x_axis[0] + y_axis[1] + z_axis[2]
+  
+  if (tr > 0):
+    s = sqrt(tr + 1.0) * 2
+    qw = 0.25 * s
+    qx = (y_axis[2] - z_axis[1]) / s
+    qy = (z_axis[0] - x_axis[2]) / s
+    qz = (x_axis[1] - y_axis[0]) / s
+  elif ((x_axis[0] > y_axis[1]) and (x_axis[0] > z_axis[2])):
+    s = sqrt(1.0 + x_axis[0] - y_axis[1] - z_axis[2]) * 2
+    qw = (y_axis[2] - z_axis[1]) / s
+    qx = 0.25 * s
+    qy = (x_axis[1] + y_axis[0]) / s
+    qz = (x_axis[2] + z_axis[0]) / s
+  elif (y_axis[1] > z_axis[2]):
+    s = sqrt(1.0 + y_axis[1] - x_axis[0] - z_axis[2]) * 2
+    qw = (z_axis[0] - x_axis[2]) / s
+    qx = (x_axis[1] + y_axis[0]) / s
+    qy = 0.25 * s
+    qz = (y_axis[2] + z_axis[1]) / s
+  else:
+    s = sqrt(1.0 + z_axis[2] - x_axis[0] - y_axis[1]) * 2
+    qw = (x_axis[1] - y_axis[0]) / s
+    qx = (x_axis[2] + z_axis[0]) / s
+    qy = (y_axis[2] + z_axis[1]) / s
+    qz = 0.25 * s
+  end
+  
+  # Conversione Quaternione -> Vettore di rotazione (Asse-Angolo)
+  angle = 2 * acos(qw)
+  if (_abs(angle) < 0.0001):
+    return [0, 0, 0]
+  end
+  
+  norm_q = sqrt(qx*qx + qy*qy + qz*qz)
+  return [(qx/norm_q)*angle, (qy/norm_q)*angle, (qz/norm_q)*angle]
+end
+
+# --- FUNZIONE PRINCIPALE ---
+
+def adaptive_welding(p_start, p_through, p_end, step_mm):
+  # 1. Coordinate Base
+  P_st = [p_start[0], p_start[1], p_start[2]]
+  P_th = [p_through[0], p_through[1], p_through[2]]
+  P_ed = [p_end[0], p_end[1], p_end[2]]
+
+  # 2. Geometria del cerchio (Piano locale)
+  v1 = [P_th[0]-P_st[0], P_th[1]-P_st[1], P_th[2]-P_st[2]]
+  d12 = _norm(v1)
+  if (d12 < 0.0001): halt end
+  uX = [v1[0]/d12, v1[1]/d12, v1[2]/d12]
+  
+  v2 = [P_ed[0]-P_st[0], P_ed[1]-P_st[1], P_ed[2]-P_st[2]]
+  uN = _cross(uX, v2)
+  dN = _norm(uN)
+  if (dN < 0.0001): popup("Punti allineati","Errore") halt end
+  uN = [uN[0]/dN, uN[1]/dN, uN[2]/dN]
+  uY = _cross(uN, uX)
+
+  # 3. Coordinate locali per trovare il centro
+  x2 = d12
+  y2 = 0.0
+  x3 = _dot(v2, uX)
+  y3 = _dot(v2, uY)
+
+  D = 2 * (x2 * y3 - y2 * x3)
+  cx_l = (y3 * (x2*x2 + y2*y2) - y2 * (x3*x3 + y3*y3)) / D
+  cy_l = (x2 * (x3*x3 + y3*y3) - x3 * (x2*x2 + y2*y2)) / D
+  radius = sqrt(cx_l*cx_l + cy_l*cy_l)
+
+  # Centro in coordinate Base
+  C = [P_st[0] + cx_l*uX[0] + cy_l*uY[0], P_st[1] + cx_l*uX[1] + cy_l*uY[1], P_st[2] + cx_l*uX[2] + cy_l*uY[2]]
+
+  # 4. Calcolo angoli
+  a_start = atan2(-cy_l, -cx_l)
+  a_through = atan2(0.0 - cy_l, x2 - cx_l)
+  a_end = atan2(y3 - cy_l, x3 - cx_l)
+
+  if (a_end < a_start): a_end = a_end + 2.0 * 3.14159265 end
+  if (a_through < a_start): a_through = a_through + 2.0 * 3.14159265 end
+  if (a_through > a_end): a_end = a_end - 2.0 * 3.14159265 end
+
+  # 5. Interpolazione da p_end a p_start
+  diff = a_end - a_start
+  arc_len = _abs(radius * diff)
+  n_pts = floor(arc_len / (step_mm / 1000.0))
+  if (n_pts < 2): n_pts = 2 end
+
+  i = 0
+  while (i <= n_pts):
+    t = 1.0 - (i / n_pts)
+    curr_a = a_start + (diff * t)
+    
+    # Posizione XYZ
+    lx = cx_l + radius * cos(curr_a)
+    ly = cy_l + radius * sin(curr_a)
+    px = P_st[0] + lx*uX[0] + ly*uY[0]
+    py = P_st[1] + lx*uX[1] + ly*uY[1]
+    pz = P_st[2] + lx*uX[2] + ly*uY[2]
+    
+    # ORIENTAMENTO DINAMICO
+    # Vettore Z: dal TCP verso il Centro (puntamento)
+    vz = [C[0]-px, C[1]-py, C[2]-pz]
+    nz = _norm(vz)
+    uz = [vz[0]/nz, vz[1]/nz, vz[2]/nz]
+    
+    # Vettore Y: la normale al piano del cerchio (mantiene il tool "piatto" rispetto al cerchio)
+    uy = [uN[0], uN[1], uN[2]]
+    
+    # Vettore X: prodotto vettoriale
+    ux = _cross(uy, uz)
+    
+    # Otteniamo il vettore di rotazione UR asse-angolo
+    rv = _axes_to_rotvec(ux, uy, uz)
+    
+    # Applichiamo la posa
+    target = p[px, py, pz, rv[0], rv[1], rv[2]]
+    
+    movel(target, a=1.2, v=0.1)
+    
+    set_digital_out(0, True)
+    sleep(0.2)
+    set_digital_out(0, False)
+    
+    i = i + 1
+    sync()
+  end
+end

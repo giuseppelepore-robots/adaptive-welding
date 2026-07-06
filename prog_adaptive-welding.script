@@ -1,0 +1,14 @@
+freedrive_mode([0,1,1,0,0,0])
+
+popup("p1", "Messaggio", False, False, blocking=True)
+p1=get_actual_tcp_pose()
+
+popup("p2", "Messaggio", False, False, blocking=True)
+p2=get_actual_tcp_pose()
+
+popup("p3", "Messaggio", False, False, blocking=True)
+p3=get_actual_tcp_pose()
+    
+end_freedrive_mode()
+
+adaptive_welding(p1, p2, p3, 2)

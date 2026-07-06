@@ -1,0 +1,11 @@
+ Programma
+   Configurazione variabili
+   PrimaAvvio
+     Script: func_adaptive-welding.script
+   Programma Robot
+     MuoviJ
+       Punto_percors_1
+     Script: prog_adaptive-welding.script
+     MuoviL
+       Direzione: Base Z+
+         Until (distance)
